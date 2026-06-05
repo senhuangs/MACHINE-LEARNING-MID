@@ -1,6 +1,8 @@
 import pandas as pd
 import sklearn
 import mlflow
+import os
+import urllib.request
 from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.compose import ColumnTransformer
@@ -19,12 +21,8 @@ RANDOM_STATE = 42
 # Gunakan local MLflow UI sesuai dengan direktori Anda sebelumnya
 mlflow.set_experiment("Preprocessed_Balanced")
 
-import pandas as pd
-import urllib.request
-import os
-
 # ==========================================
-# 1. LOAD DATA
+# 1. LOAD DATA & HANDLE 403 FORBIDDEN
 # ==========================================
 url = "https://data.mendeley.com/public-files/datasets/7m58kxs742/files/4d57de6a-a140-4607-bf38-146899f1a723/file_downloaded"
 file_name = "Preprocessed_Balanced_dataset.csv"
@@ -32,15 +30,21 @@ file_name = "Preprocessed_Balanced_dataset.csv"
 # Otomatis unduh dataset jika belum ada di folder lokal
 if not os.path.exists(file_name):
     print("Mendownload dataset dari Mendeley...")
+    
+    # Menambahkan User-Agent agar tidak diblokir oleh Mendeley (Solusi Error 403)
+    opener = urllib.request.build_opener()
+    opener.addheaders = [('User-Agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36')]
+    urllib.request.install_opener(opener)
+    
     urllib.request.urlretrieve(url, file_name)
     print("✅ Download selesai!")
+else:
+    print("✅ Dataset sudah ada di folder lokal, melewati proses download.")
 
 # Baca file csv
 df = pd.read_csv(file_name)
 
-# ⚠️ PENTING: Sesuaikan nama kolom target ini dengan nama kolom di dataset Mendeley.
-# Biasanya bernama 'Target' atau 'Status'
-
+# Memisahkan Fitur (X) dan Target (y)
 X = df.drop(['Label', 'Attack_Category', 'Attack_sub_category'], axis=1)
 y = df['Label']
 
@@ -49,16 +53,34 @@ X_train, X_test, y_train, y_test = train_test_split(
     X, y, test_size=0.2, random_state=RANDOM_STATE, stratify=y
 )
 
+# ==========================================
+# 2. PREPROCESSOR (Dilengkapi)
+# ==========================================
 num_cols = X.select_dtypes(include=['int64', 'float64']).columns
 cat_cols = X.select_dtypes(include=['object']).columns
 
-# ... (lanjutkan ke bagian preprocessor seperti sebelumnya) ...
+# Pipeline untuk data numerik
+num_pipeline = Pipeline([
+    ('imputer', SimpleImputer(strategy='median')),
+    ('scaler', StandardScaler())
+])
 
+# Pipeline untuk data kategorikal
+cat_pipeline = Pipeline([
+    ('imputer', SimpleImputer(strategy='most_frequent')),
+    ('encoder', OneHotEncoder(handle_unknown='ignore'))
+])
+
+# Menggabungkan kedua pipeline ke dalam ColumnTransformer
+preprocessor = ColumnTransformer([
+    ('num', num_pipeline, num_cols),
+    ('cat', cat_pipeline, cat_cols)
+])
 
 # ==========================================
-# 2. PARAMETER TERBAIK (STATIS)
+# 3. PARAMETER TERBAIK (STATIS)
 # ==========================================
-# ⚠️ PENTING: Ganti nilai ini dengan output asli dari Notebook Tahap 7 Anda
+# ⚠️ PENTING: Ganti nilai ini dengan output asli dari Notebook Tahap 7 Anda jika berbeda
 best_params = {
     'feature_selection__max_features': 5,
     'model__n_estimators': 150,
@@ -66,7 +88,7 @@ best_params = {
 }
 
 # ==========================================
-# 3. TRAINING & LOGGING MLFLOW
+# 4. TRAINING & LOGGING MLFLOW
 # ==========================================
 if __name__ == "__main__":
     print("🚀 Memulai proses MLflow Tracking (Latih Ulang Statis)...")
